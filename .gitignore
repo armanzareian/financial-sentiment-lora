@@ -17,3 +17,7 @@
 
 # Local previews / scratch exports
 preview/
+
+# Presentation source/assets kept local; only the PDF is submitted
+assets/
+final_project_presentation.tex
