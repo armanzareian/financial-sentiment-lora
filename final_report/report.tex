@@ -1,0 +1,343 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{Parameter-Efficient Fine-Tuning of DistilBERT with LoRA for Financial Sentiment Classification}
+
+\author{
+\IEEEauthorblockN{Arman Zareian Jahromi}
+\IEEEauthorblockA{CIS 732, Solo Team 7\\
+Kansas State University\\
+Email: zareian@ksu.edu}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Financial sentiment classification is a small-data natural language processing problem in which surface words are useful but not sufficient. A sentence can be negative because profit fell, guidance was revised downward, or liabilities increased, even when no obvious everyday negative word appears. This project asks whether Low-Rank Adaptation (LoRA) can adapt a compact pretrained transformer to this domain while updating only a small fraction of the model. I compare three models on the Financial PhraseBank \texttt{sentences\_allagree} subset: TF-IDF with logistic regression, frozen DistilBERT with a trainable classifier head, and LoRA-adapted DistilBERT. The LoRA model trains only 740,355 of 67,696,134 parameters (1.09\%) and achieves 0.9325 macro F1 and 0.9471 accuracy on a held-out test set, outperforming TF-IDF logistic regression (0.8579 macro F1) and frozen DistilBERT (0.7778 macro F1). Paired statistical tests over the same 340 test examples show significant LoRA improvements over both baselines: +0.0746 macro F1 versus TF-IDF ($p=0.0004$) and +0.1547 macro F1 versus frozen DistilBERT ($p=0.0001$). The results support the main claim: for this financial text task, where trainable capacity is placed matters more than simply how much of the model is trained.
+\end{abstract}
+
+\begin{IEEEkeywords}
+financial sentiment, natural language processing, LoRA, DistilBERT, parameter-efficient fine-tuning, macro F1
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+This project aligns with the Canonical Track: Communication and the Methodological Pillar: Natural Language. The task is sentence-level financial sentiment classification: given a financial news sentence, predict whether its sentiment is Negative, Neutral, or Positive. The problem is simple to state but surprisingly easy to mishandle. Financial language contains specialized cues whose meaning depends on domain context. For example, ``profit fell'' is negative even though neither word is usually a generic sentiment word. Similarly, ``beat estimates'' is positive in earnings news, while ``guidance revised downward'' is negative even if the language is formal and restrained.
+
+The central question is whether parameter-efficient fine-tuning can adapt a general pretrained language model to this domain without the cost and overfitting risk of full fine-tuning. I use DistilBERT, a compact distilled version of BERT \cite{sanh2019distilbert,devlin2019bert}, and Low-Rank Adaptation (LoRA), which freezes pretrained weights and injects small trainable low-rank matrices into transformer layers \cite{hu2022lora}. The project compares three models:
+
+\begin{enumerate}
+    \item TF-IDF features with class-balanced logistic regression.
+    \item Frozen DistilBERT with only the classification head trained.
+    \item LoRA-adapted DistilBERT, with LoRA attached to the attention query and value projections.
+\end{enumerate}
+
+The main contribution is not a new algorithm; it is a controlled empirical comparison that makes the parameter-efficiency story concrete on a domain-specific NLP task. The result is also useful pedagogically: a classical bag-of-words model beats a frozen transformer, but a very small trainable adapter inside the transformer beats both.
+
+\section{Related Work}
+
+\subsection{Financial sentiment}
+
+The dataset comes from the Financial PhraseBank introduced by Malo et al. \cite{malo2014financialphrasebank}. That work highlights why ordinary sentiment analysis is not enough for economic text: phrase structure and financial context affect the overall semantic orientation of a sentence. I use the all-agree subset, where all annotators agreed on the label. This reduces label noise at the cost of dataset size.
+
+\subsection{Pretrained transformers and DistilBERT}
+
+BERT showed that deep bidirectional transformer representations can be pretrained on large unlabeled corpora and then fine-tuned for downstream tasks with minimal task-specific architecture changes \cite{devlin2019bert}. DistilBERT compresses BERT through knowledge distillation, reducing model size while retaining much of BERT's language understanding performance \cite{sanh2019distilbert}. I chose DistilBERT because it is small enough to train locally on an Apple M1 system while still providing contextual representations.
+
+\subsection{Parameter-efficient adaptation}
+
+LoRA addresses the cost of full fine-tuning by freezing pretrained weights and learning low-rank update matrices \cite{hu2022lora}. For a frozen weight matrix $W$, LoRA learns a residual update
+\begin{equation}
+    W' = W + \frac{\alpha}{r}BA ,
+\end{equation}
+where $r$ is the adapter rank and $\alpha$ is a scaling factor. In this project, $r=8$ and $\alpha=16$, so the learned update is low-dimensional but still allowed to affect the attention projections. Implementation used Hugging Face Transformers \cite{wolf2020transformers}, PEFT \cite{mangrulkar2022peft}, PyTorch \cite{paszke2019pytorch}, Hugging Face Datasets \cite{lhoest2021datasets}, and scikit-learn for the classical baseline and metrics \cite{pedregosa2011sklearn}.
+
+\section{Data and Task}
+
+The dataset is Financial PhraseBank, \texttt{sentences\_allagree}. It contains 2,264 English financial news sentences. The label distribution is imbalanced: 303 Negative, 1,391 Neutral, and 570 Positive examples. I used a stratified 70/15/15 split, producing 1,584 training examples, 340 validation examples, and 340 test examples. The test set contains 46 Negative, 209 Neutral, and 85 Positive examples.
+
+\begin{table}[t]
+\caption{Dataset split and class distribution.}
+\label{tab:data}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Split & Negative & Neutral & Positive & Total \\
+\midrule
+Train & 212 & 973 & 399 & 1,584 \\
+Validation & 45 & 209 & 86 & 340 \\
+Test & 46 & 209 & 85 & 340 \\
+\midrule
+All & 303 & 1,391 & 570 & 2,264 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The primary evaluation measure is macro-averaged F1,
+\begin{equation}
+    f(m) = \mathrm{MacroF1}(y_{\mathrm{test}}, \hat{y}_{m}),
+\end{equation}
+where $m$ is a model and $\hat{y}_{m}$ are its predictions on the held-out test set. Macro F1 is the correct main measure because the dataset is imbalanced. Accuracy is still reported, but it can hide poor minority-class behavior.
+
+\section{Methods}
+
+\subsection{Baseline 1: TF-IDF + Logistic Regression}
+
+The first baseline is intentionally simple and strong. I used a TF-IDF vectorizer with unigrams and bigrams, a maximum of 10,000 features, and sublinear term frequency. The classifier is class-balanced logistic regression with $C=1.0$ and a maximum of 1,000 iterations. This model tests how much of the task can be solved from surface lexical features. Logistic regression is a standard probabilistic linear classifier \cite{murphy2022probabilistic}, and it is a fair baseline because financial sentiment often has strong phrase-level lexical cues.
+
+\subsection{Baseline 2: Frozen DistilBERT}
+
+The second baseline uses \texttt{distilbert-base-uncased} with a sequence classification head. The DistilBERT encoder is frozen, and only the pre-classifier and classifier layers are trained. This model has 66,955,779 total parameters, but only 592,899 trainable parameters (0.89\%). It tests whether general-domain pretrained representations alone are enough for financial sentiment.
+
+\subsection{Main model: LoRA DistilBERT}
+
+The main model starts from the same DistilBERT sequence classifier but adds LoRA adapters through PEFT. The configuration is:
+\begin{itemize}
+    \item rank $r=8$,
+    \item LoRA scaling $\alpha=16$,
+    \item dropout $=0.1$,
+    \item target modules \texttt{q\_lin} and \texttt{v\_lin},
+    \item no bias adaptation.
+\end{itemize}
+
+In DistilBERT, \texttt{q\_lin} and \texttt{v\_lin} are the query and value projections in each self-attention layer. The original transformer weights remain frozen; the trainable parameters are the LoRA matrices plus the classifier head. This model has 67,696,134 total parameters and 740,355 trainable parameters, or 1.09\%.
+
+Table \ref{tab:architecture} summarizes the three architectures. I included both the classical baseline and the frozen-transformer baseline because they answer different questions. The TF-IDF model asks whether financial sentiment can be solved with sparse lexical features. The frozen DistilBERT model asks whether pretrained contextual representations are already good enough. The LoRA model asks whether a small amount of adaptation inside the transformer can close the domain gap without full fine-tuning.
+
+\begin{table*}[t]
+\caption{Architecture and training summary. All models use the same stratified train/validation/test split.}
+\label{tab:architecture}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}P{0.14\textwidth}P{0.32\textwidth}P{0.16\textwidth}rrr@{}}
+\toprule
+Model & Architecture & Trainable components & Total params & Trainable params & Trainable \% \\
+\midrule
+TF-IDF + LogReg & TF-IDF vectorizer with 10,000 unigram/bigram features followed by multinomial logistic regression. & Linear classifier weights and bias. & 30,003 & 30,003 & 100.00 \\
+Frozen DistilBERT & \texttt{distilbert-base-uncased} encoder with a sequence-classification head. Encoder weights are frozen. & Pre-classifier and classifier head. & 66,955,779 & 592,899 & 0.89 \\
+LoRA DistilBERT & Same DistilBERT backbone with LoRA adapters inserted into attention \texttt{q\_lin} and \texttt{v\_lin}. & LoRA matrices plus classifier head. & 67,696,134 & 740,355 & 1.09 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Training and Reproducibility}
+
+All experiments were implemented in Python. Transformer models used PyTorch, Hugging Face Transformers, and PEFT. The dataset was loaded through Hugging Face Datasets. The classical baseline and evaluation metrics used scikit-learn. The random seed was fixed at 42, and all models were evaluated on the same held-out test split.
+
+Transformer training used AdamW, linear warmup, gradient clipping at 1.0, and early stopping on validation macro F1. The frozen DistilBERT baseline used learning rate $2\times10^{-4}$, 15 maximum epochs, patience 5, and a minimum of 5 epochs. The main LoRA model used learning rate $5\times10^{-5}$, 25 maximum epochs, patience 5, and a minimum of 8 epochs. Tokenization used \texttt{distilbert-base-uncased} with maximum length 128 and batch size 32.
+
+The codebase includes the notebook, dependency file, generated figures, and saved statistical significance CSV. The data is loaded from the public Hugging Face dataset rather than stored directly in the repository.
+
+\begin{table}[t]
+\caption{Main hyperparameters and environment choices.}
+\label{tab:hparams}
+\centering
+\begin{tabular}{ll}
+\toprule
+Item & Value \\
+\midrule
+Backbone & \texttt{distilbert-base-uncased} \\
+Maximum sequence length & 128 tokens \\
+Batch size & 32 \\
+Optimizer & AdamW \\
+Frozen baseline LR & $2\times10^{-4}$ \\
+LoRA main LR & $5\times10^{-5}$ \\
+LoRA rank / alpha & $r=8$, $\alpha=16$ \\
+LoRA dropout & 0.1 \\
+LoRA target modules & \texttt{q\_lin}, \texttt{v\_lin} \\
+Early stopping & Validation macro F1, patience 5 \\
+Random seed & 42 \\
+Hardware & Apple M1 with MPS acceleration \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For reproducibility, the most important implementation detail is that predictions are kept for all three models, not only their summary scores. The statistical test needs the paired arrays \texttt{y\_pred\_tfidf}, \texttt{frozen\_preds}, and \texttt{lora\_preds} aligned to the same \texttt{test\_labels}. This is why the notebook stores both predictions and confusion matrices. If a grader reruns only the statistical section without those arrays in memory, the section will fail deliberately rather than silently using stale results. A full rerun from the top reconstructs the split, trains the models, regenerates the figures, and writes \texttt{statistical\_significance.csv}.
+
+The repository is designed so that large data files do not need to be committed. The dataset is fetched through \texttt{load\_dataset}, model weights are fetched from Hugging Face, and the generated artifacts are reproducible from the notebook. The figures included in this report are not hand-drawn; they come from the executed evaluation cells. This matters because the report, slides, and codebase all point to the same numerical story.
+
+\section{Results}
+
+\subsection{Overall performance}
+
+Table \ref{tab:main_results} summarizes the main comparison. LoRA DistilBERT is best on both macro F1 and accuracy. It improves macro F1 by 0.0746 over TF-IDF logistic regression and by 0.1547 over frozen DistilBERT. The classical baseline is extremely fast and strong, but it is still behind the adapted transformer. The frozen transformer is weaker than TF-IDF, which is an important negative result: general-domain contextual features are not automatically better when no domain adaptation is allowed.
+
+\begin{table}[t]
+\caption{Held-out test performance and parameter counts.}
+\label{tab:main_results}
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & Macro F1 & Acc. & Trainable & Time \\
+\midrule
+TF-IDF + LogReg & 0.8579 & 0.8882 & 30,003 & 0.3s \\
+Frozen DistilBERT & 0.7778 & 0.8500 & 592,899 & 128.1s \\
+LoRA DistilBERT & \textbf{0.9325} & \textbf{0.9471} & 740,355 & 413.1s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Per-class F1 scores on the held-out test set.}
+\label{tab:per_class}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Model & Negative & Neutral & Positive \\
+\midrule
+TF-IDF + LogReg & 0.837 & 0.932 & 0.805 \\
+Frozen DistilBERT & 0.659 & 0.933 & 0.742 \\
+LoRA DistilBERT & \textbf{0.917} & \textbf{0.969} & \textbf{0.912} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table \ref{tab:per_class} gives the per-class F1 scores. LoRA improves every class, but the most important gain is on the Negative and Positive classes. The Negative class is only 13.4\% of the full dataset and has 46 examples in the test set. A high accuracy model can therefore still fail the most important minority class; macro F1 and the confusion matrices make that failure visible.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.97\textwidth]{confusion_matrices.png}
+\caption{Confusion matrices for all three models on the same held-out test set. Rows are true labels and columns are predicted labels. LoRA sharply reduces Negative-to-Positive and Negative-to-Neutral errors compared with the frozen transformer.}
+\label{fig:confusion}
+\end{figure*}
+
+\subsection{Class-level behavior}
+
+Figure \ref{fig:confusion} shows the class-level behavior. TF-IDF correctly classifies 36 of 46 Negative examples and misclassifies 7 as Positive. Frozen DistilBERT correctly classifies only 27 of 46 Negative examples and sends 17 of them to Positive. LoRA correctly classifies 44 of 46 Negative examples. This is the clearest evidence that the adapter is not merely improving the majority Neutral class; it is improving the domain-sensitive minority class.
+
+\begin{table}[t]
+\caption{Confusion-matrix counts. Each row gives predictions for one true class.}
+\label{tab:cm_counts}
+\centering
+\begin{tabular}{llrrr}
+\toprule
+Model & True & Pred. Neg & Pred. Neu & Pred. Pos \\
+\midrule
+\multirow{3}{*}{TF-IDF} & Neg & 36 & 3 & 7 \\
+ & Neu & 2 & 198 & 9 \\
+ & Pos & 2 & 15 & 68 \\
+\midrule
+\multirow{3}{*}{Frozen} & Neg & 27 & 2 & 17 \\
+ & Neu & 3 & 196 & 10 \\
+ & Pos & 6 & 13 & 66 \\
+\midrule
+\multirow{3}{*}{LoRA} & Neg & 44 & 0 & 2 \\
+ & Neu & 3 & 200 & 6 \\
+ & Pos & 3 & 4 & 78 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Parameter efficiency}
+
+Figure \ref{fig:param} shows the total and trainable parameter counts on a log scale. Frozen DistilBERT and LoRA DistilBERT have similar total parameter counts because they share the same backbone. The difference is where the trainable capacity sits. The frozen baseline trains only the classifier head; LoRA trains the head plus low-rank updates inside attention. LoRA therefore trains only 1.09\% of total parameters but gains 15.47 macro-F1 points over the frozen transformer.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{parameter_efficiency.png}
+\caption{Total versus trainable parameter counts. LoRA updates a very small fraction of DistilBERT while substantially improving macro F1.}
+\label{fig:param}
+\end{figure}
+
+\subsection{Training dynamics}
+
+Figure \ref{fig:training} shows the training loss and validation macro F1 curves. Frozen DistilBERT improves early but plateaus far below the LoRA model. LoRA begins slowly, then rapidly improves once the adapter updates start aligning the attention representations to the task. The validation curve continues improving through later epochs, supporting the use of early stopping rather than a fixed small number of epochs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{training_curves.png}
+\caption{Training dynamics for frozen DistilBERT and LoRA DistilBERT. LoRA reaches a substantially higher validation macro F1 while the frozen head-only model plateaus.}
+\label{fig:training}
+\end{figure}
+
+\subsection{Data efficiency}
+
+The data-efficiency experiment retrained LoRA with 5\%, 10\%, 25\%, 50\%, and 100\% of the training set while holding validation and test sets fixed. This is a practical test because financial labels are expensive. Table \ref{tab:data_eff} and Fig. \ref{fig:data_eff} show smooth degradation rather than collapse. With 25\% of the training data (396 examples), LoRA reaches 0.8667 macro F1, already slightly above the TF-IDF baseline. With 50\% of the training data, it reaches 0.9142 macro F1.
+
+\begin{table}[t]
+\caption{LoRA data-efficiency sweep. Training time is for each sweep run and is not directly comparable to the main LoRA run because the sweep used a separate training schedule.}
+\label{tab:data_eff}
+\centering
+\begin{tabular}{rrrrr}
+\toprule
+Train frac. & Samples & Macro F1 & Acc. & Time \\
+\midrule
+5\% & 79 & 0.5095 & 0.7529 & 68.5s \\
+10\% & 158 & 0.6929 & 0.8059 & 91.5s \\
+25\% & 396 & 0.8667 & 0.8971 & 145.0s \\
+50\% & 792 & 0.9142 & 0.9353 & 228.6s \\
+100\% & 1,584 & 0.9331 & 0.9471 & 252.0s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{data_efficiency.png}
+\caption{LoRA macro F1 as a function of the fraction of training data used. Dashed lines mark the full-data TF-IDF and frozen DistilBERT baselines.}
+\label{fig:data_eff}
+\end{figure}
+
+\section{Statistical Evaluation}
+
+The grading rubric asks for a formal statistical evaluation, so I tested whether LoRA's macro-F1 gains over the baselines are statistically significant. For each baseline $b$, the hypotheses are:
+\begin{align}
+H_0 &: f(\mathrm{LoRA}) \le f(b),\\
+H_1 &: f(\mathrm{LoRA}) > f(b).
+\end{align}
+
+Because all models are evaluated on the same 340 test examples, the comparisons are paired. I used 10,000 paired bootstrap samples to estimate a 95\% confidence interval for the macro-F1 difference and 10,000 paired permutation samples for a one-sided p-value. The p-value is the fraction of permutation samples whose macro-F1 difference is at least as large as the observed LoRA improvement, with add-one smoothing.
+
+\begin{table}[t]
+\caption{Statistical significance of LoRA improvements.}
+\label{tab:stats}
+\centering
+\begin{tabular}{lccc}
+\toprule
+Comparison & $\Delta$ F1 & 95\% CI & $p$ \\
+\midrule
+LoRA $-$ TF-IDF & 0.0746 & [0.0300, 0.1212] & 0.0004 \\
+LoRA $-$ Frozen & 0.1547 & [0.1004, 0.2120] & 0.0001 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both confidence intervals are fully above zero, and both one-sided p-values are below 0.001. I therefore reject $H_0$ for both comparisons. The conclusion is not only that LoRA scored higher on one test split, but that the paired test-set evidence strongly supports a real improvement over both baselines.
+
+\section{Discussion}
+
+The most interesting result is the ordering of the three models. TF-IDF logistic regression is not a weak baseline; it uses lexical evidence effectively and trains in less than one second. Frozen DistilBERT has a much richer pretrained representation but performs worse because it cannot adjust that representation to the financial domain. LoRA combines the useful part of pretraining with a small amount of domain adaptation placed inside attention. That placement matters. Training a few more parameters in the classifier head is not the same as allowing the representation itself to shift.
+
+This project also shows why macro F1 is more honest than accuracy here. The Neutral class dominates the dataset, so accuracy alone can reward models that do little for minority classes. LoRA's advantage is visible in the Negative class, where it correctly classifies 44 of 46 test examples. That is the part of the result I would trust most: the adapter improves the class where domain-specific interpretation is most needed.
+
+\section{Limitations and Future Work}
+
+There are three main limitations. First, the study uses one dataset configuration, \texttt{sentences\_allagree}. This improves label quality but may make the task cleaner than real financial news classification. Second, the project does not include full DistilBERT fine-tuning under a matched compute budget. Full fine-tuning was avoided because the project thesis is parameter efficiency and the dataset is small, but it is still the natural upper baseline. Third, the train/validation/test split is fixed. The paired test addresses uncertainty on the held-out examples, but repeated splits or cross-validation would give a broader view.
+
+The next step would be a controlled sweep over LoRA rank, target modules, and training set size with repeated seeds. I would also test additional financial sentiment corpora such as FiQA and compare against finance-domain pretrained models. Finally, I would report calibration and minority-class F1 in addition to macro F1, because a useful financial classifier should know when it is uncertain.
+
+\section{GenAI and Reproducibility Statement}
+
+I used generative AI assistance for brainstorming, debugging support, presentation/report drafting assistance, and code organization. The core experimental design, model choices, dataset choice, hyperparameters, and final interpretation are mine. All reported numerical results come from code executed locally in the project notebook. The repository contains the notebook, dependency file, generated figures, statistical significance CSV, and this report source so the evaluation pipeline can be rerun.
+
+\section{Conclusion}
+
+LoRA-adapted DistilBERT is the strongest model in this project. It achieves 0.9325 macro F1 while training only 1.09\% of DistilBERT's parameters. It significantly outperforms both TF-IDF logistic regression and frozen DistilBERT under paired statistical testing. The main lesson is clear: for financial sentiment classification, parameter-efficient adaptation can be both compact and effective, but the adapter must be placed where it can change the representation, not only the final classifier.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

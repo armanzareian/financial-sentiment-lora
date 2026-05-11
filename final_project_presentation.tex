@@ -1,0 +1,370 @@
+\documentclass[aspectratio=169,14pt]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\usefonttheme{professionalfonts}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{ragged2e}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+
+\definecolor{DeepTeal}{HTML}{0B3D3A}
+\definecolor{SoftTeal}{HTML}{2A9D8F}
+\definecolor{Gold}{HTML}{E9C46A}
+\definecolor{Coral}{HTML}{E76F51}
+\definecolor{Ink}{HTML}{17202A}
+\definecolor{Muted}{HTML}{5D6D7E}
+\definecolor{Pale}{HTML}{F4F7F6}
+
+\setbeamercolor{title}{fg=white}
+\setbeamercolor{frametitle}{fg=Ink,bg=white}
+\setbeamercolor{structure}{fg=DeepTeal}
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{footline}{fg=white,bg=DeepTeal}
+\setbeamercolor{block title}{fg=white,bg=DeepTeal}
+\setbeamercolor{block body}{fg=Ink,bg=Pale}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{SoftTeal}$\blacktriangleright$}
+\setbeamertemplate{itemize subitem}{\color{Gold}$\bullet$}
+\setbeamertemplate{caption}[numbered]
+\setbeamertemplate{footline}{
+  \leavevmode
+  \hbox{
+    \begin{beamercolorbox}[wd=.70\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em]{footline}
+      Parameter-Efficient Fine-Tuning for Financial Sentiment
+    \end{beamercolorbox}
+    \begin{beamercolorbox}[wd=.30\paperwidth,ht=2.6ex,dp=1ex,rightskip=1em plus 1fil]{footline}
+      \hfill Slide \insertframenumber{} / \inserttotalframenumber
+    \end{beamercolorbox}
+  }
+}
+
+\setlength{\parskip}{0.18em}
+\captionsetup{font=scriptsize,labelfont=bf}
+
+\newcommand{\source}[1]{\vspace{0.2em}{\scriptsize\color{Muted}#1}}
+\newcommand{\bigmetric}[3]{%
+  \begin{minipage}[t]{0.95\linewidth}
+    {\color{DeepTeal}\fontsize{24}{28}\selectfont\textbf{#1}}\\[-0.1em]
+    {\large\textbf{#2}}\\[-0.1em]
+    {\normalsize\color{Muted}#3}
+  \end{minipage}
+}
+
+\title{Parameter-Efficient Fine-Tuning of DistilBERT for Financial Sentiment Classification}
+\author{Arman Zareian Jahromi}
+\institute{CIS 732 / 830: Machine Learning and Advanced AI\\Canonical Track: Communication \quad Methodological Pillar: Natural Language}
+\date{Final Project Presentation}
+
+\begin{document}
+
+{
+\setbeamertemplate{footline}{
+  \leavevmode
+  \hbox{
+    \begin{beamercolorbox}[wd=.70\paperwidth,ht=2.6ex,dp=1ex,leftskip=1em]{footline}
+      Cover slide: wait for instructor go-ahead before speaking
+    \end{beamercolorbox}
+    \begin{beamercolorbox}[wd=.30\paperwidth,ht=2.6ex,dp=1ex,rightskip=1em plus 1fil]{footline}
+      \hfill Slide \insertframenumber{} / \inserttotalframenumber
+    \end{beamercolorbox}
+  }
+}
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=center] at (current page.center) {
+      \includegraphics[width=\paperwidth,height=\paperheight]{assets/cover_financial_lora.png}
+    };
+    \fill[Ink,opacity=0.72] (current page.south west) rectangle ([xshift=0.54\paperwidth]current page.north west);
+  \end{tikzpicture}
+  \vspace{1.0cm}
+  {\color{white}\fontsize{28}{32}\selectfont\textbf{LoRA Fine-Tuning\\for Financial Sentiment}}\\[0.5em]
+  {\color{Gold}\Large DistilBERT adaptation with 1.09\% trainable parameters}\\[1.0em]
+  {\color{white}\large Arman Zareian Jahromi}\\
+  {\color{white}\normalsize CIS 732 / 830 \;|\; Communication Track \;|\; Natural Language}
+\end{frame}
+}
+
+\begin{frame}{Motivation: Financial Language Is Context-Dependent}
+\large
+\begin{columns}[T,totalwidth=\textwidth]
+  \begin{column}{0.50\textwidth}
+    \textbf{Problem:} sentiment words behave differently in finance.
+    \begin{itemize}
+      \item ``Liability'' is not always negative.
+      \item ``Volatility'' can signal risk or opportunity.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.45\textwidth}
+    \textbf{\color{DeepTeal}Goal}\\[0.2em]
+    Classify each sentence as \textbf{Negative}, \textbf{Neutral}, or \textbf{Positive} while training only a small fraction of a transformer.
+  \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Task and Dataset}
+\large
+\begin{columns}[T,totalwidth=\textwidth]
+  \begin{column}{0.52\textwidth}
+    \textbf{Dataset: Financial PhraseBank}
+    \begin{itemize}
+      \item Configuration: \texttt{sentences\_allagree}
+      \item 2,264 unanimously labeled sentences
+      \item Stratified split: 1,584 / 340 / 340
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.42\textwidth}
+    \begin{table}
+      \caption{Class distribution in the full dataset.}
+      \centering
+      \large
+      \begin{tabular}{lr}
+        \toprule
+        Label & Count \\
+        \midrule
+        Neutral & 1,391 \\
+        Positive & 570 \\
+        Negative & 303 \\
+        \bottomrule
+      \end{tabular}
+    \end{table}
+  \end{column}
+\end{columns}
+\source{Financial PhraseBank: Malo et al., JASIST 2014; dataset loaded via Hugging Face Datasets.}
+\end{frame}
+
+\begin{frame}{Research Question}
+\large
+\begin{block}{Main Question}
+Can LoRA adapt a general-purpose DistilBERT model to financial sentiment classification while training only about 1\% of total parameters?
+\end{block}
+
+\vspace{0.4em}
+\textbf{Success criteria}
+\begin{itemize}
+  \item Improve Macro F1 over a classical TF-IDF baseline.
+  \item Improve Macro F1 over frozen DistilBERT representations.
+  \item Degrade gracefully when labeled data is limited.
+\end{itemize}
+\source{LoRA method: Hu et al., ICLR 2022; DistilBERT backbone: Sanh et al., arXiv 2019.}
+\end{frame}
+
+\begin{frame}{Experimental Design}
+\large
+\centering
+\begin{tikzpicture}[
+  scale=0.78,transform shape,
+  node distance=1.15cm,
+  box/.style={rounded corners=3pt,draw=DeepTeal,very thick,fill=Pale,align=center,minimum width=2.6cm,minimum height=1.0cm},
+  model/.style={rounded corners=3pt,draw=SoftTeal,very thick,fill=white,align=center,minimum width=2.95cm,minimum height=1.05cm},
+  arrow/.style={-{Latex[length=3mm]},very thick,draw=DeepTeal}
+]
+\node[box] (data) {Financial\\sentences};
+\node[box,right=of data] (split) {Stratified\\train / val / test};
+\node[model,right=1.1cm of split,yshift=1.25cm] (tfidf) {TF-IDF\\+ Logistic Regression};
+\node[model,right=1.3cm of split] (frozen) {Frozen DistilBERT\\+ classifier};
+\node[model,right=1.3cm of split,yshift=-1.25cm] (lora) {LoRA DistilBERT\\+ classifier};
+\node[box,right=1.1cm of frozen] (eval) {Macro F1\\Accuracy\\Confusion matrix};
+\draw[arrow] (data) -- (split);
+\draw[arrow] (split) -- (tfidf);
+\draw[arrow] (split) -- (frozen);
+\draw[arrow] (split) -- (lora);
+\draw[arrow] (tfidf) -- (eval);
+\draw[arrow] (frozen) -- (eval);
+\draw[arrow] (lora) -- (eval);
+\end{tikzpicture}
+
+\vspace{0.5em}
+\captionof{figure}{Three-model evaluation framework used throughout the project.}
+\end{frame}
+
+\begin{frame}{Baseline 1: TF-IDF + Logistic Regression}
+\large
+\begin{columns}[T,totalwidth=\textwidth]
+  \begin{column}{0.60\textwidth}
+    \begin{itemize}
+      \item TF-IDF features: up to 10,000 unigram/bigram features.
+      \item Logistic Regression with \texttt{class\_weight="balanced"}.
+      \item Fast and surprisingly strong on surface lexical patterns.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.34\textwidth}
+    \begin{table}
+    \large
+    \centering
+    \begin{tabular}{lr}
+      \toprule
+      Metric & Value \\
+      \midrule
+      Macro F1 & \textbf{0.858} \\
+      Accuracy & \textbf{0.888} \\
+      Train time & \textbf{0.3s} \\
+      \bottomrule
+    \end{tabular}
+    \end{table}
+  \end{column}
+\end{columns}
+\source{Baseline theory: Murphy, Probabilistic Machine Learning, 2022.}
+\end{frame}
+
+\begin{frame}{Baseline 2: Frozen DistilBERT}
+\large
+\begin{columns}[T,totalwidth=\textwidth]
+  \begin{column}{0.60\textwidth}
+    \begin{itemize}
+      \item DistilBERT encoder frozen.
+      \item Only the classification head is trained.
+      \item Tests whether pretrained general-domain features are enough.
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.34\textwidth}
+    \begin{table}
+    \large
+    \centering
+    \begin{tabular}{lr}
+      \toprule
+      Metric & Value \\
+      \midrule
+      Macro F1 & \textbf{0.778} \\
+      Accuracy & \textbf{0.850} \\
+      Trainable & \textbf{0.89\%} \\
+      \bottomrule
+    \end{tabular}
+    \end{table}
+  \end{column}
+\end{columns}
+\source{DistilBERT: Sanh et al., arXiv 2019.}
+\end{frame}
+
+\begin{frame}{Main Model: LoRA DistilBERT}
+\large
+\begin{columns}[T,totalwidth=\textwidth]
+  \begin{column}{0.48\textwidth}
+    \begin{itemize}
+      \item Backbone: \texttt{distilbert-base}\\\texttt{-uncased}
+      \item LoRA rank $r=8$, alpha $=16$, dropout $=0.1$
+      \item Target modules: \texttt{q\_lin}, \texttt{v\_lin}
+    \end{itemize}
+  \end{column}
+  \begin{column}{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}[
+      scale=0.66,transform shape,
+      layer/.style={rounded corners=2pt,draw=DeepTeal,very thick,fill=Pale,minimum width=4.6cm,minimum height=0.7cm,align=center},
+      adapter/.style={rounded corners=2pt,draw=Coral,very thick,fill=Coral!10,minimum width=2.55cm,minimum height=0.55cm,align=center},
+      arrow/.style={-{Latex[length=2.5mm]},thick,draw=DeepTeal}
+    ]
+      \node[layer] (emb) {Token embeddings};
+      \node[layer,below=0.45cm of emb] (attn) {Frozen attention projections};
+      \node[adapter,right=0.30cm of attn] (ad) {Low-rank\\update $BA$};
+      \node[layer,below=0.45cm of attn] (enc) {Frozen transformer layers};
+      \node[layer,below=0.45cm of enc] (cls) {Trainable classifier};
+      \draw[arrow] (emb) -- (attn);
+      \draw[arrow] (attn) -- (enc);
+      \draw[arrow] (enc) -- (cls);
+      \draw[arrow,Coral] (ad) -- (attn);
+      \node[Coral,above=0.1cm of ad] {\normalsize LoRA};
+    \end{tikzpicture}
+    \captionof{figure}{LoRA adds trainable low-rank updates to a frozen backbone.}
+  \end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Main Result: LoRA Wins on Macro F1}
+\large
+\begin{table}
+\caption{Held-out test performance for the three evaluated models.}
+\centering
+\large
+\begin{tabular}{lccc}
+\toprule
+Model & Macro F1 & Accuracy & Trainable Params \\
+\midrule
+TF-IDF + LogReg & 0.858 & 0.888 & 30,003 \\
+Frozen DistilBERT & 0.778 & 0.850 & 592,899 \\
+\textbf{LoRA DistilBERT} & \textbf{0.933} & \textbf{0.947} & \textbf{740,355} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.5em}
+\textbf{Takeaway:} LoRA gives the strongest predictive performance while updating only 1.09\% of the DistilBERT model.
+\end{frame}
+
+\begin{frame}{Parameter Efficiency}
+\large
+\centering
+\includegraphics[width=0.86\textwidth,height=0.62\textheight,keepaspectratio]{parameter_efficiency.png}
+\captionof{figure}{Trainable versus total parameters across the three model families.}
+
+\source{Figure generated programmatically from notebook results.}
+\end{frame}
+
+\begin{frame}{Class-Level Behavior}
+\large
+\centering
+\includegraphics[width=0.96\textwidth,height=0.64\textheight,keepaspectratio]{confusion_matrices.png}
+\captionof{figure}{Confusion matrices for TF-IDF, frozen DistilBERT, and LoRA DistilBERT on the same test split.}
+
+\source{Axes show true class labels versus predicted class labels.}
+\end{frame}
+
+\begin{frame}{Training Dynamics}
+\large
+\centering
+\includegraphics[width=0.95\textwidth,height=0.64\textheight,keepaspectratio]{training_curves.png}
+\captionof{figure}{Training loss and validation Macro F1 over epochs for frozen DistilBERT and LoRA DistilBERT.}
+
+\source{Axes are labeled in the original figure: epoch, training loss, and validation Macro F1.}
+\end{frame}
+
+\begin{frame}{Data Efficiency}
+\large
+\centering
+\includegraphics[width=0.78\textwidth,height=0.62\textheight,keepaspectratio]{data_efficiency.png}
+\captionof{figure}{LoRA performance as the available training set is reduced from 100\% to 5\%.}
+
+\source{Train fractions: 5\%, 10\%, 25\%, 50\%, and 100\%; y-axis reports Macro F1.}
+\end{frame}
+
+\begin{frame}{Reflection Q1: Most Technically Challenging}
+\large
+\textbf{Arman Zareian Jahromi}
+\begin{itemize}
+  \item The hardest part was making transformer fine-tuning reliable on a small, imbalanced dataset.
+  \item I had to balance learning rate, early stopping, LoRA dropout, and validation Macro F1 without overfitting.
+  \item Debugging device behavior on Apple M1/MPS also made the training loop more delicate than a standard CPU baseline.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Reflection Q2: What I Learned Most}
+\large
+\textbf{Arman Zareian Jahromi}
+\begin{itemize}
+  \item I learned the most about transfer learning and parameter-efficient adaptation.
+  \item The frozen DistilBERT result showed that pretrained representations alone are not enough for financial language.
+  \item LoRA made the domain adaptation effect visible: small trainable updates can substantially change downstream behavior.
+\end{itemize}
+\source{Method context: Hu et al., ICLR 2022; Sanh et al., arXiv 2019.}
+\end{frame}
+
+\begin{frame}{Reflection Q3: Future Work Priority}
+\large
+\textbf{Arman Zareian Jahromi}
+\begin{itemize}
+  \item My top priority would be testing robustness under real domain shift.
+  \item I would evaluate on newer financial news, earnings-call text, and possibly stock-forum language.
+  \item I would also compare LoRA against full fine-tuning and other PEFT methods under the same compute budget.
+\end{itemize}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,19 @@
+.DS_Store
+.ipynb_checkpoints/
+*.ipynb.bak
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.synctex.gz
+
+# Local previews / scratch exports
+preview/
